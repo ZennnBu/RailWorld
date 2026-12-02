@@ -46,6 +46,8 @@ public final class RailWorld extends JavaPlugin implements Listener {
         getConfig().options().copyDefaults(true);
         saveConfig();
 
+        TrackBuilder.load(this);
+
         getServer().getPluginManager().registerEvents(this, this);
 
         for (World world : Bukkit.getWorlds()) {
