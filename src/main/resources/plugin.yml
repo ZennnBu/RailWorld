@@ -1,0 +1,15 @@
+name: RailWorld
+version: 1.0.0
+main: com.railworld.RailWorld
+api-version: '1.21'
+author: AimVortex
+
+commands:
+  rail:
+    description: RailWorld train controls
+    usage: /rail <spawn|remove|info|reload>
+
+permissions:
+  railworld.admin:
+    description: Manage RailWorld trains
+    default: op
