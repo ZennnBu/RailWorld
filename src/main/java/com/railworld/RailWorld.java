@@ -15,7 +15,6 @@ import org.bukkit.util.Vector;
 import java.util.*;
 
 public final class RailWorld extends JavaPlugin implements Listener {
-
     private NamespacedKey trainKey;
     private NamespacedKey displayKey;
 
@@ -41,14 +40,13 @@ public final class RailWorld extends JavaPlugin implements Listener {
         trainKey = new NamespacedKey(this, "train");
         displayKey = new NamespacedKey(this, "train_display");
 
-        getConfig().addDefault("train.speed", 0.40);
+        getConfig().addDefault("train.speed", 1.25);
         getConfig().addDefault("protection.radius", 5);
         getConfig().options().copyDefaults(true);
         saveConfig();
 
         getServer().getPluginManager().registerEvents(this, this);
 
-        // Remove old visual entities before rebuilding saved trains.
         for (World world : Bukkit.getWorlds()) {
             for (Entity entity : world.getEntities()) {
                 if (entity instanceof BlockDisplay display &&
@@ -68,7 +66,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
                     trains.put(cart.getUniqueId(), cart);
 
                     Vector direction = cart.getVelocity().clone().setY(0);
-
                     if (direction.lengthSquared() < 0.001) {
                         direction = new Vector(0, 0, 1);
                     }
@@ -106,7 +103,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
     private void spawnTrain(Player player) {
         Block rail = findRail(player.getLocation());
-
         if (rail == null) {
             player.sendMessage("§cStand on a railway track first!");
             return;
@@ -126,18 +122,17 @@ public final class RailWorld extends JavaPlugin implements Listener {
         }
 
         direction.normalize();
-
         cart.setPersistent(true);
         cart.setInvulnerable(true);
         cart.setSlowWhenEmpty(false);
-        cart.setMaxSpeed(getConfig().getDouble("train.speed", 0.40));
+        cart.setMaxSpeed(getConfig().getDouble("train.speed", 1.25));
 
         cart.getPersistentDataContainer().set(
             trainKey, PersistentDataType.BYTE, (byte) 1
         );
 
         cart.setVelocity(direction.clone().multiply(
-            getConfig().getDouble("train.speed", 0.40)
+            getConfig().getDouble("train.speed", 1.25)
         ));
 
         trains.put(cart.getUniqueId(), cart);
@@ -149,62 +144,53 @@ public final class RailWorld extends JavaPlugin implements Listener {
         player.sendMessage("§eLocomotive + 3 freight coaches created!");
     }
 
-    // Creates the complete vanilla-block train model.
     private void createTrainModel(Minecart cart, Vector direction) {
         UUID id = cart.getUniqueId();
         removeModel(id);
-
         List<ModelPart> parts = new ArrayList<>();
         models.put(id, parts);
 
-        // =================================
         // LOCOMOTIVE BODY
-        // =================================
-
         box(parts, -1, 0, 0, 1, 1, 6,
             Material.BLUE_CONCRETE);
 
         box(parts, -1, 2, 0, 1, 2, 5,
             Material.YELLOW_CONCRETE);
 
-        // Yellow side stripe.
         box(parts, -1, 1, 1, 1, 1, 6,
             Material.YELLOW_CONCRETE);
 
-        // Driver cabin.
+        // Driver cabin
         box(parts, -1, 2, 0, 1, 3, 2,
             Material.BLUE_CONCRETE);
 
-        // Cabin windows.
+        // Cabin windows
         add(parts, -1, 3, 0, Material.GLASS);
         add(parts, 1, 3, 0, Material.GLASS);
         add(parts, 0, 3, 2, Material.GLASS);
 
-        // Cabin roof.
+        // Cabin roof
         box(parts, -1, 4, 0, 1, 4, 2,
             Material.YELLOW_CONCRETE);
 
-        // Engine front.
+        // Engine front
         box(parts, -1, 0, 6, 1, 1, 6,
             Material.YELLOW_CONCRETE);
 
-        // Headlights.
+        // Headlights
         add(parts, -1, 0, 7, Material.SEA_LANTERN);
         add(parts, 1, 0, 7, Material.SEA_LANTERN);
 
-        // Front upper detail.
+        // Front upper detail
         add(parts, 0, 2, 6, Material.YELLOW_CONCRETE);
 
-        // Locomotive wheels.
+        // Locomotive wheels
         for (int z : new int[]{1, 3, 5, 7}) {
             add(parts, -2, 0, z, Material.BLACK_CONCRETE);
             add(parts, 2, 0, z, Material.BLACK_CONCRETE);
         }
 
-        // =================================
         // THREE FREIGHT COACHES
-        // =================================
-
         createFreightCoach(parts, -4);
         createFreightCoach(parts, -11);
         createFreightCoach(parts, -18);
@@ -218,16 +204,15 @@ public final class RailWorld extends JavaPlugin implements Listener {
     ) {
         int rear = front - 5;
 
-        // Floor.
+        // Floor
         box(parts, -1, 0, rear, 1, 0, front,
             Material.SPRUCE_PLANKS);
 
-        // Black lower chassis.
+        // Black lower chassis
         box(parts, -1, -1, rear, 1, -1, front,
             Material.BLACK_CONCRETE);
 
-        // Brown side walls.
-        // A gap at the middle creates the permanent-open entrance.
+        // Brown side walls with permanent-open entrance
         for (int z = rear + 1; z < front; z++) {
             for (int y = 1; y <= 3; y++) {
 
@@ -240,22 +225,22 @@ public final class RailWorld extends JavaPlugin implements Listener {
             }
         }
 
-        // Coach front and rear.
+        // Coach front and rear
         box(parts, -1, 1, rear, 1, 3, rear,
             Material.BROWN_CONCRETE);
 
         box(parts, -1, 1, front, 1, 3, front,
             Material.BROWN_CONCRETE);
 
-        // Roof.
+        // Roof
         box(parts, -1, 4, rear, 1, 4, front,
             Material.SPRUCE_PLANKS);
 
-        // Roof edge details.
+        // Roof edge details
         add(parts, -1, 5, rear + 1, Material.BROWN_CONCRETE);
         add(parts, 1, 5, rear + 1, Material.BROWN_CONCRETE);
 
-        // Wheels.
+        // Wheels
         for (int z : new int[]{rear + 1, front - 1}) {
             add(parts, -2, -1, z, Material.BLACK_CONCRETE);
             add(parts, 2, -1, z, Material.BLACK_CONCRETE);
@@ -381,7 +366,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
             }
 
             double speed = getConfig().getDouble(
-                "train.speed", 0.40
+                "train.speed", 1.25
             );
 
             cart.setMaxSpeed(speed);
@@ -403,7 +388,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         for (Minecart cart : trains.values()) {
             if (!cart.isValid()) continue;
-
             if (!cart.getWorld().equals(location.getWorld())) continue;
 
             if (cart.getLocation().distanceSquared(location)
@@ -445,7 +429,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         for (Minecart cart : trains.values()) {
             if (!cart.isValid()) continue;
-
             if (!cart.getWorld().equals(player.getWorld())) continue;
 
             if (cart.getLocation().distanceSquared(
