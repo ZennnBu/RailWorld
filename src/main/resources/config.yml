@@ -1,6 +1,7 @@
 
+
 train:
-  speed: 0.40
+  speed: 1.25
 
 protection:
   radius: 5
@@ -8,4 +9,3 @@ protection:
 carriage:
   enabled: true
   permanent_open_entrance: true
-  
