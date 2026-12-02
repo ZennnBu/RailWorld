@@ -15,6 +15,7 @@ import java.util.*;
 public final class TrackBuilder {
 
     private static final int MAX_SCAN_BLOCKS = 20000;
+    private static final int TRACK_WIDTH = 6;
 
     private static final Map<String, Map<Location, Material>> TRACKS =
             new HashMap<>();
@@ -107,7 +108,7 @@ public final class TrackBuilder {
     }
 
     private static World getWorld(String worldId) {
-        if (worldId == null) return null;
+        if (worldId == null || plugin == null) return null;
 
         try {
             UUID uuid = UUID.fromString(worldId);
@@ -205,7 +206,8 @@ public final class TrackBuilder {
 
         for (Set<Location> route : ROUTES.values()) {
             for (Location block : route) {
-                if (!block.getWorld().equals(position.getWorld())) {
+                if (block.getWorld() == null
+                        || !block.getWorld().equals(position.getWorld())) {
                     continue;
                 }
 
@@ -239,7 +241,7 @@ public final class TrackBuilder {
         Map<Location, Material> originals = new HashMap<>();
 
         int innerRadius = 20;
-        int outerRadius = 26;
+        int outerRadius = innerRadius + TRACK_WIDTH - 1;
         int steps = outerRadius * 24;
 
         for (int i = 0; i < steps; i++) {
@@ -270,11 +272,15 @@ public final class TrackBuilder {
 
         if (originals == null) return false;
 
+        Set<Location> removedBlocks = originals.keySet();
+
         for (Map.Entry<Location, Material> entry : originals.entrySet()) {
             entry.getKey().getBlock().setType(entry.getValue(), false);
         }
 
-        ROUTES.remove(id);
+        ROUTES.entrySet().removeIf(route ->
+                route.getValue().stream().anyMatch(removedBlocks::contains)
+        );
 
         saveTracks();
         saveRoutes();
