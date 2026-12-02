@@ -15,6 +15,7 @@ import org.bukkit.util.Vector;
 import java.util.*;
 
 public final class RailWorld extends JavaPlugin implements Listener {
+
     private NamespacedKey trainKey;
     private NamespacedKey displayKey;
 
@@ -49,8 +50,8 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         for (World world : Bukkit.getWorlds()) {
             for (Entity entity : world.getEntities()) {
-                if (entity instanceof BlockDisplay display &&
-                    display.getPersistentDataContainer().has(
+                if (entity instanceof BlockDisplay display
+                        && display.getPersistentDataContainer().has(
                         displayKey, PersistentDataType.BYTE)) {
                     display.remove();
                 }
@@ -59,13 +60,14 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         for (World world : Bukkit.getWorlds()) {
             for (Entity entity : world.getEntities()) {
-                if (entity instanceof Minecart cart &&
-                    cart.getPersistentDataContainer().has(
+                if (entity instanceof Minecart cart
+                        && cart.getPersistentDataContainer().has(
                         trainKey, PersistentDataType.BYTE)) {
 
                     trains.put(cart.getUniqueId(), cart);
 
                     Vector direction = cart.getVelocity().clone().setY(0);
+
                     if (direction.lengthSquared() < 0.001) {
                         direction = new Vector(0, 0, 1);
                     }
@@ -79,7 +81,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
         }
 
         Bukkit.getScheduler().runTaskTimer(
-            this, this::moveTrains, 1L, 1L
+                this, this::moveTrains, 1L, 1L
         );
 
         getLogger().info("RailWorld enabled!");
@@ -103,36 +105,38 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
     private void spawnTrain(Player player) {
         Block rail = findRail(player.getLocation());
+
         if (rail == null) {
-            player.sendMessage("§cStand on a railway track first!");
+            player.sendMessage("§cStand on a railway movement rail first!");
             return;
         }
 
         Location spawn = rail.getLocation().add(0.5, 0.1, 0.5);
 
         Minecart cart = player.getWorld().spawn(
-            spawn, Minecart.class
+                spawn, Minecart.class
         );
 
         Vector direction = player.getLocation()
-            .getDirection().setY(0);
+                .getDirection().setY(0);
 
         if (direction.lengthSquared() < 0.001) {
             direction = new Vector(0, 0, 1);
         }
 
         direction.normalize();
+
         cart.setPersistent(true);
         cart.setInvulnerable(true);
         cart.setSlowWhenEmpty(false);
         cart.setMaxSpeed(getConfig().getDouble("train.speed", 1.25));
 
         cart.getPersistentDataContainer().set(
-            trainKey, PersistentDataType.BYTE, (byte) 1
+                trainKey, PersistentDataType.BYTE, (byte) 1
         );
 
         cart.setVelocity(direction.clone().multiply(
-            getConfig().getDouble("train.speed", 1.25)
+                getConfig().getDouble("train.speed", 1.25)
         ));
 
         trains.put(cart.getUniqueId(), cart);
@@ -146,45 +150,34 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
     private void createTrainModel(Minecart cart, Vector direction) {
         UUID id = cart.getUniqueId();
+
         removeModel(id);
+
         List<ModelPart> parts = new ArrayList<>();
         models.put(id, parts);
 
-        // LOCOMOTIVE BODY
-        box(parts, -1, 0, 0, 1, 1, 6,
-            Material.BLUE_CONCRETE);
+        // LOCOMOTIVE
+        box(parts, -1, 0, 0, 1, 1, 6, Material.BLUE_CONCRETE);
+        box(parts, -1, 2, 0, 1, 2, 5, Material.YELLOW_CONCRETE);
+        box(parts, -1, 1, 1, 1, 1, 6, Material.YELLOW_CONCRETE);
 
-        box(parts, -1, 2, 0, 1, 2, 5,
-            Material.YELLOW_CONCRETE);
+        // DRIVER CABIN
+        box(parts, -1, 2, 0, 1, 3, 2, Material.BLUE_CONCRETE);
 
-        box(parts, -1, 1, 1, 1, 1, 6,
-            Material.YELLOW_CONCRETE);
-
-        // Driver cabin
-        box(parts, -1, 2, 0, 1, 3, 2,
-            Material.BLUE_CONCRETE);
-
-        // Cabin windows
         add(parts, -1, 3, 0, Material.GLASS);
         add(parts, 1, 3, 0, Material.GLASS);
         add(parts, 0, 3, 2, Material.GLASS);
 
-        // Cabin roof
-        box(parts, -1, 4, 0, 1, 4, 2,
-            Material.YELLOW_CONCRETE);
+        box(parts, -1, 4, 0, 1, 4, 2, Material.YELLOW_CONCRETE);
 
-        // Engine front
-        box(parts, -1, 0, 6, 1, 1, 6,
-            Material.YELLOW_CONCRETE);
+        // ENGINE FRONT
+        box(parts, -1, 0, 6, 1, 1, 6, Material.YELLOW_CONCRETE);
 
-        // Headlights
         add(parts, -1, 0, 7, Material.SEA_LANTERN);
         add(parts, 1, 0, 7, Material.SEA_LANTERN);
-
-        // Front upper detail
         add(parts, 0, 2, 6, Material.YELLOW_CONCRETE);
 
-        // Locomotive wheels
+        // LOCOMOTIVE WHEELS
         for (int z : new int[]{1, 3, 5, 7}) {
             add(parts, -2, 0, z, Material.BLACK_CONCRETE);
             add(parts, 2, 0, z, Material.BLACK_CONCRETE);
@@ -198,49 +191,37 @@ public final class RailWorld extends JavaPlugin implements Listener {
         updateTrainModel(cart, direction);
     }
 
-    private void createFreightCoach(
-        List<ModelPart> parts,
-        int front
-    ) {
+    private void createFreightCoach(List<ModelPart> parts, int front) {
         int rear = front - 5;
 
-        // Floor
         box(parts, -1, 0, rear, 1, 0, front,
-            Material.SPRUCE_PLANKS);
+                Material.SPRUCE_PLANKS);
 
-        // Black lower chassis
         box(parts, -1, -1, rear, 1, -1, front,
-            Material.BLACK_CONCRETE);
+                Material.BLACK_CONCRETE);
 
-        // Brown side walls with permanent-open entrance
+        // PERMANENT-OPEN SIDE ENTRANCES
         for (int z = rear + 1; z < front; z++) {
             for (int y = 1; y <= 3; y++) {
-
-                if (z == rear + 3) {
-                    continue;
-                }
+                if (z == rear + 3) continue;
 
                 add(parts, -1, y, z, Material.BROWN_CONCRETE);
                 add(parts, 1, y, z, Material.BROWN_CONCRETE);
             }
         }
 
-        // Coach front and rear
         box(parts, -1, 1, rear, 1, 3, rear,
-            Material.BROWN_CONCRETE);
+                Material.BROWN_CONCRETE);
 
         box(parts, -1, 1, front, 1, 3, front,
-            Material.BROWN_CONCRETE);
+                Material.BROWN_CONCRETE);
 
-        // Roof
         box(parts, -1, 4, rear, 1, 4, front,
-            Material.SPRUCE_PLANKS);
+                Material.SPRUCE_PLANKS);
 
-        // Roof edge details
         add(parts, -1, 5, rear + 1, Material.BROWN_CONCRETE);
         add(parts, 1, 5, rear + 1, Material.BROWN_CONCRETE);
 
-        // Wheels
         for (int z : new int[]{rear + 1, front - 1}) {
             add(parts, -2, -1, z, Material.BLACK_CONCRETE);
             add(parts, 2, -1, z, Material.BLACK_CONCRETE);
@@ -248,20 +229,18 @@ public final class RailWorld extends JavaPlugin implements Listener {
     }
 
     private void add(
-        List<ModelPart> parts,
-        double x,
-        double y,
-        double z,
-        Material material
+            List<ModelPart> parts,
+            double x, double y, double z,
+            Material material
     ) {
         parts.add(new ModelPart(x, y, z, material));
     }
 
     private void box(
-        List<ModelPart> parts,
-        int minX, int minY, int minZ,
-        int maxX, int maxY, int maxZ,
-        Material material
+            List<ModelPart> parts,
+            int minX, int minY, int minZ,
+            int maxX, int maxY, int maxZ,
+            Material material
     ) {
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
@@ -272,10 +251,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
         }
     }
 
-    private void updateTrainModel(
-        Minecart cart,
-        Vector direction
-    ) {
+    private void updateTrainModel(Minecart cart, Vector direction) {
         List<ModelPart> parts = models.get(cart.getUniqueId());
 
         if (parts == null) return;
@@ -289,33 +265,30 @@ public final class RailWorld extends JavaPlugin implements Listener {
         forward.normalize();
 
         Vector right = new Vector(
-            -forward.getZ(), 0, forward.getX()
+                -forward.getZ(), 0, forward.getX()
         );
 
         Location base = cart.getLocation();
 
         for (ModelPart part : parts) {
             Location target = base.clone()
-                .add(right.clone().multiply(part.x))
-                .add(0, part.y, 0)
-                .add(forward.clone().multiply(part.z));
+                    .add(right.clone().multiply(part.x))
+                    .add(0, part.y, 0)
+                    .add(forward.clone().multiply(part.z));
 
             if (part.display == null || !part.display.isValid()) {
                 BlockDisplay display = cart.getWorld().spawn(
-                    target, BlockDisplay.class
+                        target, BlockDisplay.class
                 );
 
-                display.setBlock(
-                    Bukkit.createBlockData(part.material)
-                );
-
+                display.setBlock(Bukkit.createBlockData(part.material));
                 display.setGravity(false);
                 display.setInvulnerable(true);
                 display.setPersistent(true);
                 display.setViewRange(1.5f);
 
                 display.getPersistentDataContainer().set(
-                    displayKey, PersistentDataType.BYTE, (byte) 1
+                        displayKey, PersistentDataType.BYTE, (byte) 1
                 );
 
                 part.display = display;
@@ -339,7 +312,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
     private void moveTrains() {
         Iterator<Map.Entry<UUID, Minecart>> iterator =
-            trains.entrySet().iterator();
+                trains.entrySet().iterator();
 
         while (iterator.hasNext()) {
             Map.Entry<UUID, Minecart> entry = iterator.next();
@@ -361,19 +334,18 @@ public final class RailWorld extends JavaPlugin implements Listener {
                 directions.put(id, direction.clone());
             } else {
                 direction = directions.getOrDefault(
-                    id, new Vector(0, 0, 1)
+                        id, new Vector(0, 0, 1)
                 );
             }
 
             double speed = getConfig().getDouble(
-                "train.speed", 1.25
+                    "train.speed", 1.25
             );
 
             cart.setMaxSpeed(speed);
 
-            if (findRail(cart.getLocation()) != null &&
-                cart.getVelocity().length() < speed * 0.70) {
-
+            if (findRail(cart.getLocation()) != null
+                    && cart.getVelocity().length() < speed * 0.70) {
                 cart.setVelocity(direction.clone().multiply(speed));
             }
 
@@ -383,7 +355,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
     private boolean protectedLocation(Location location) {
         double radius = getConfig().getDouble(
-            "protection.radius", 5
+                "protection.radius", 5
         );
 
         for (Minecart cart : trains.values()) {
@@ -391,7 +363,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
             if (!cart.getWorld().equals(location.getWorld())) continue;
 
             if (cart.getLocation().distanceSquared(location)
-                <= radius * radius) {
+                    <= radius * radius) {
                 return true;
             }
         }
@@ -406,7 +378,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
         if (protectedLocation(event.getBlock().getLocation())) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(
-                "§cRailway protection is active!"
+                    "§cRailway protection is active!"
             );
         }
     }
@@ -418,7 +390,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
         if (protectedLocation(event.getBlockPlaced().getLocation())) {
             event.setCancelled(true);
             event.getPlayer().sendMessage(
-                "§cRailway protection is active!"
+                    "§cRailway protection is active!"
             );
         }
     }
@@ -432,7 +404,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
             if (!cart.getWorld().equals(player.getWorld())) continue;
 
             if (cart.getLocation().distanceSquared(
-                player.getLocation()) <= 2.25) {
+                    player.getLocation()) <= 2.25) {
                 event.setCancelled(true);
                 return;
             }
@@ -442,41 +414,45 @@ public final class RailWorld extends JavaPlugin implements Listener {
     @EventHandler
     public void onEntityExplosion(EntityExplodeEvent event) {
         event.blockList().removeIf(
-            block -> protectedLocation(block.getLocation())
+                block -> protectedLocation(block.getLocation())
         );
     }
 
     @EventHandler
     public void onBlockExplosion(BlockExplodeEvent event) {
         event.blockList().removeIf(
-            block -> protectedLocation(block.getLocation())
+                block -> protectedLocation(block.getLocation())
         );
+    }
+
+    private void showHelp(CommandSender sender) {
+        sender.sendMessage("§6RailWorld Commands:");
+        sender.sendMessage("§e/rail spawn");
+        sender.sendMessage("§e/rail remove");
+        sender.sendMessage("§e/rail info");
+        sender.sendMessage("§e/rail reload");
+        sender.sendMessage("§e/rail track create");
+        sender.sendMessage("§e/rail track remove");
     }
 
     @Override
     public boolean onCommand(
-        CommandSender sender,
-        Command command,
-        String label,
-        String[] args
+            CommandSender sender,
+            Command command,
+            String label,
+            String[] args
     ) {
         if (!command.getName().equalsIgnoreCase("rail")) {
             return false;
         }
 
         if (args.length == 0) {
-            sender.sendMessage("§6RailWorld Commands:");
-            sender.sendMessage("§e/rail spawn");
-            sender.sendMessage("§e/rail remove");
-            sender.sendMessage("§e/rail info");
-            sender.sendMessage("§e/rail reload");
+            showHelp(sender);
             return true;
         }
 
         if (args[0].equalsIgnoreCase("info")) {
-            sender.sendMessage(
-                "§aActive trains: " + trains.size()
-            );
+            sender.sendMessage("§aActive trains: " + trains.size());
             return true;
         }
 
@@ -490,6 +466,48 @@ public final class RailWorld extends JavaPlugin implements Listener {
             return true;
         }
 
+        if (args[0].equalsIgnoreCase("track")) {
+            if (args.length < 2) {
+                player.sendMessage("§e/rail track create");
+                player.sendMessage("§e/rail track remove");
+                return true;
+            }
+
+            Location center = player.getLocation().getBlock().getLocation();
+
+            if (args[1].equalsIgnoreCase("create")) {
+                boolean created = TrackBuilder.buildCircularTrack(center);
+
+                if (created) {
+                    player.sendMessage("§aCircular visual track created!");
+                    player.sendMessage("§eFixed width: 6 blocks");
+                } else {
+                    player.sendMessage(
+                            "§cA track already exists at this location!"
+                    );
+                }
+
+                return true;
+            }
+
+            if (args[1].equalsIgnoreCase("remove")) {
+                boolean removed = TrackBuilder.removeCircularTrack(center);
+
+                if (removed) {
+                    player.sendMessage("§aTrack removed!");
+                } else {
+                    player.sendMessage(
+                            "§cNo tracked circle found at this location!"
+                    );
+                }
+
+                return true;
+            }
+
+            player.sendMessage("§cUnknown track command!");
+            return true;
+        }
+
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "spawn" -> spawnTrain(player);
 
@@ -499,13 +517,10 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
                 for (Minecart cart : trains.values()) {
                     if (!cart.isValid()) continue;
-
-                    if (!cart.getWorld().equals(player.getWorld())) {
-                        continue;
-                    }
+                    if (!cart.getWorld().equals(player.getWorld())) continue;
 
                     double distance = cart.getLocation()
-                        .distanceSquared(player.getLocation());
+                            .distanceSquared(player.getLocation());
 
                     if (distance < best) {
                         best = distance;
@@ -533,7 +548,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
                 player.sendMessage("§aRailWorld config reloaded!");
             }
 
-            default -> player.sendMessage("§cUnknown command!");
+            default -> showHelp(player);
         }
 
         return true;
