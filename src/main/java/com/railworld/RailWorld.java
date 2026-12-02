@@ -1,25 +1,13 @@
 
 package com.railworld;
 
-import org.bukkit.Bukkit;
-import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.World;
+import org.bukkit.*;
 import org.bukkit.block.Block;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.BlockDisplay;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.Minecart;
-import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.block.BlockExplodeEvent;
-import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.command.*;
+import org.bukkit.entity.*;
+import org.bukkit.event.*;
+import org.bukkit.event.block.*;
+import org.bukkit.event.entity.*;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
@@ -28,12 +16,25 @@ import java.util.*;
 
 public final class RailWorld extends JavaPlugin implements Listener {
 
-    private final Map<UUID, Minecart> trains = new HashMap<>();
-    private final Map<UUID, Vector> directions = new HashMap<>();
-    private final Map<UUID, List<BlockDisplay>> carriages = new HashMap<>();
-
     private NamespacedKey trainKey;
     private NamespacedKey displayKey;
+
+    private final Map<UUID, Minecart> trains = new HashMap<>();
+    private final Map<UUID, Vector> directions = new HashMap<>();
+    private final Map<UUID, List<ModelPart>> models = new HashMap<>();
+
+    private static class ModelPart {
+        BlockDisplay display;
+        final double x, y, z;
+        final Material material;
+
+        ModelPart(double x, double y, double z, Material material) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.material = material;
+        }
+    }
 
     @Override
     public void onEnable() {
@@ -47,6 +48,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         getServer().getPluginManager().registerEvents(this, this);
 
+        // Remove old visual entities before rebuilding saved trains.
         for (World world : Bukkit.getWorlds()) {
             for (Entity entity : world.getEntities()) {
                 if (entity instanceof BlockDisplay display &&
@@ -54,24 +56,27 @@ public final class RailWorld extends JavaPlugin implements Listener {
                         displayKey, PersistentDataType.BYTE)) {
                     display.remove();
                 }
+            }
+        }
 
+        for (World world : Bukkit.getWorlds()) {
+            for (Entity entity : world.getEntities()) {
                 if (entity instanceof Minecart cart &&
                     cart.getPersistentDataContainer().has(
                         trainKey, PersistentDataType.BYTE)) {
 
                     trains.put(cart.getUniqueId(), cart);
 
-                    Vector direction = cart.getVelocity().clone();
-                    direction.setY(0);
+                    Vector direction = cart.getVelocity().clone().setY(0);
 
                     if (direction.lengthSquared() < 0.001) {
                         direction = new Vector(0, 0, 1);
                     }
 
-                    directions.put(cart.getUniqueId(),
-                        direction.normalize());
+                    direction.normalize();
+                    directions.put(cart.getUniqueId(), direction);
 
-                    createCarriage(cart);
+                    createTrainModel(cart, direction);
                 }
             }
         }
@@ -125,9 +130,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
         cart.setPersistent(true);
         cart.setInvulnerable(true);
         cart.setSlowWhenEmpty(false);
-        cart.setMaxSpeed(getConfig().getDouble(
-            "train.speed", 0.40
-        ));
+        cart.setMaxSpeed(getConfig().getDouble("train.speed", 0.40));
 
         cart.getPersistentDataContainer().set(
             trainKey, PersistentDataType.BYTE, (byte) 1
@@ -137,201 +140,216 @@ public final class RailWorld extends JavaPlugin implements Listener {
             getConfig().getDouble("train.speed", 0.40)
         ));
 
-        UUID id = cart.getUniqueId();
+        trains.put(cart.getUniqueId(), cart);
+        directions.put(cart.getUniqueId(), direction);
 
-        trains.put(id, cart);
-        directions.put(id, direction);
+        createTrainModel(cart, direction);
 
-        createCarriage(cart);
-
-        player.sendMessage("§aRailWorld train spawned!");
-        player.sendMessage("§eEntrance doors are permanently open!");
+        player.sendMessage("§aHuge RailWorld train spawned!");
+        player.sendMessage("§eLocomotive + 3 freight coaches created!");
     }
 
-    private void createCarriage(Minecart cart) {
+    // Creates the complete vanilla-block train model.
+    private void createTrainModel(Minecart cart, Vector direction) {
         UUID id = cart.getUniqueId();
+        removeModel(id);
 
-        removeCarriage(id);
+        List<ModelPart> parts = new ArrayList<>();
+        models.put(id, parts);
 
-        List<BlockDisplay> parts = new ArrayList<>();
-        carriages.put(id, parts);
+        // =================================
+        // LOCOMOTIVE BODY
+        // =================================
 
-        Vector direction = directions.getOrDefault(
-            id, new Vector(0, 0, 1)
-        );
+        box(parts, -1, 0, 0, 1, 1, 6,
+            Material.BLUE_CONCRETE);
 
-        Vector right = new Vector(
-            -direction.getZ(), 0, direction.getX()
-        );
+        box(parts, -1, 2, 0, 1, 2, 5,
+            Material.YELLOW_CONCRETE);
 
-        Location base = cart.getLocation();
+        // Yellow side stripe.
+        box(parts, -1, 1, 1, 1, 1, 6,
+            Material.YELLOW_CONCRETE);
 
-        // Side walls: middle gaps remain open.
-        for (int side : new int[]{-1, 1}) {
-            for (double z : new double[]{-1, 1}) {
-                addDisplay(parts, base, right, direction,
-                    side, 0, z, Material.LIGHT_GRAY_CONCRETE);
+        // Driver cabin.
+        box(parts, -1, 2, 0, 1, 3, 2,
+            Material.BLUE_CONCRETE);
+
+        // Cabin windows.
+        add(parts, -1, 3, 0, Material.GLASS);
+        add(parts, 1, 3, 0, Material.GLASS);
+        add(parts, 0, 3, 2, Material.GLASS);
+
+        // Cabin roof.
+        box(parts, -1, 4, 0, 1, 4, 2,
+            Material.YELLOW_CONCRETE);
+
+        // Engine front.
+        box(parts, -1, 0, 6, 1, 1, 6,
+            Material.YELLOW_CONCRETE);
+
+        // Headlights.
+        add(parts, -1, 0, 7, Material.SEA_LANTERN);
+        add(parts, 1, 0, 7, Material.SEA_LANTERN);
+
+        // Front upper detail.
+        add(parts, 0, 2, 6, Material.YELLOW_CONCRETE);
+
+        // Locomotive wheels.
+        for (int z : new int[]{1, 3, 5, 7}) {
+            add(parts, -2, 0, z, Material.BLACK_CONCRETE);
+            add(parts, 2, 0, z, Material.BLACK_CONCRETE);
+        }
+
+        // =================================
+        // THREE FREIGHT COACHES
+        // =================================
+
+        createFreightCoach(parts, -4);
+        createFreightCoach(parts, -11);
+        createFreightCoach(parts, -18);
+
+        updateTrainModel(cart, direction);
+    }
+
+    private void createFreightCoach(
+        List<ModelPart> parts,
+        int front
+    ) {
+        int rear = front - 5;
+
+        // Floor.
+        box(parts, -1, 0, rear, 1, 0, front,
+            Material.SPRUCE_PLANKS);
+
+        // Black lower chassis.
+        box(parts, -1, -1, rear, 1, -1, front,
+            Material.BLACK_CONCRETE);
+
+        // Brown side walls.
+        // A gap at the middle creates the permanent-open entrance.
+        for (int z = rear + 1; z < front; z++) {
+            for (int y = 1; y <= 3; y++) {
+
+                if (z == rear + 3) {
+                    continue;
+                }
+
+                add(parts, -1, y, z, Material.BROWN_CONCRETE);
+                add(parts, 1, y, z, Material.BROWN_CONCRETE);
             }
         }
 
-        // Front and rear walls.
-        for (double z : new double[]{-2, 2}) {
-            for (int x : new int[]{-1, 0, 1}) {
-                addDisplay(parts, base, right, direction,
-                    x, 0, z, Material.IRON_BLOCK);
-            }
-        }
+        // Coach front and rear.
+        box(parts, -1, 1, rear, 1, 3, rear,
+            Material.BROWN_CONCRETE);
+
+        box(parts, -1, 1, front, 1, 3, front,
+            Material.BROWN_CONCRETE);
 
         // Roof.
-        for (int x : new int[]{-1, 0, 1}) {
-            for (double z : new double[]{-1, 0, 1}) {
-                addDisplay(parts, base, right, direction,
-                    x, 2, z, Material.LIGHT_GRAY_CONCRETE);
-            }
+        box(parts, -1, 4, rear, 1, 4, front,
+            Material.SPRUCE_PLANKS);
+
+        // Roof edge details.
+        add(parts, -1, 5, rear + 1, Material.BROWN_CONCRETE);
+        add(parts, 1, 5, rear + 1, Material.BROWN_CONCRETE);
+
+        // Wheels.
+        for (int z : new int[]{rear + 1, front - 1}) {
+            add(parts, -2, -1, z, Material.BLACK_CONCRETE);
+            add(parts, 2, -1, z, Material.BLACK_CONCRETE);
         }
     }
 
-    private void addDisplay(
-        List<BlockDisplay> parts,
-        Location base,
-        Vector right,
-        Vector direction,
+    private void add(
+        List<ModelPart> parts,
         double x,
         double y,
         double z,
         Material material
     ) {
-        Location location = base.clone()
-            .add(right.clone().multiply(x))
-            .add(0, y, 0)
-            .add(direction.clone().multiply(z));
-
-        BlockDisplay display = base.getWorld().spawn(
-            location, BlockDisplay.class
-        );
-
-        display.setBlock(Bukkit.createBlockData(material));
-        display.setGravity(false);
-        display.setInvulnerable(true);
-        display.setPersistent(true);
-
-        display.getPersistentDataContainer().set(
-            displayKey, PersistentDataType.BYTE, (byte) 1
-        );
-
-        parts.add(display);
+        parts.add(new ModelPart(x, y, z, material));
     }
 
-    private void updateCarriage(
+    private void box(
+        List<ModelPart> parts,
+        int minX, int minY, int minZ,
+        int maxX, int maxY, int maxZ,
+        Material material
+    ) {
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    add(parts, x, y, z, material);
+                }
+            }
+        }
+    }
+
+    private void updateTrainModel(
         Minecart cart,
         Vector direction
     ) {
-        List<BlockDisplay> parts =
-            carriages.get(cart.getUniqueId());
+        List<ModelPart> parts = models.get(cart.getUniqueId());
 
-        if (parts == null || parts.isEmpty()) {
-            createCarriage(cart);
-            return;
+        if (parts == null) return;
+
+        Vector forward = direction.clone().setY(0);
+
+        if (forward.lengthSquared() < 0.001) {
+            forward = new Vector(0, 0, 1);
         }
 
+        forward.normalize();
+
         Vector right = new Vector(
-            -direction.getZ(), 0, direction.getX()
+            -forward.getZ(), 0, forward.getX()
         );
 
         Location base = cart.getLocation();
 
-        int index = 0;
+        for (ModelPart part : parts) {
+            Location target = base.clone()
+                .add(right.clone().multiply(part.x))
+                .add(0, part.y, 0)
+                .add(forward.clone().multiply(part.z));
 
-        for (int side : new int[]{-1, 1}) {
-            for (double z : new double[]{-1, 1}) {
-                teleportPart(parts, index++, base, right,
-                    direction, side, 0, z);
-            }
-        }
+            if (part.display == null || !part.display.isValid()) {
+                BlockDisplay display = cart.getWorld().spawn(
+                    target, BlockDisplay.class
+                );
 
-        for (double z : new double[]{-2, 2}) {
-            for (int x : new int[]{-1, 0, 1}) {
-                teleportPart(parts, index++, base, right,
-                    direction, x, 0, z);
-            }
-        }
+                display.setBlock(
+                    Bukkit.createBlockData(part.material)
+                );
 
-        for (int x : new int[]{-1, 0, 1}) {
-            for (double z : new double[]{-1, 0, 1}) {
-                teleportPart(parts, index++, base, right,
-                    direction, x, 2, z);
+                display.setGravity(false);
+                display.setInvulnerable(true);
+                display.setPersistent(true);
+                display.setViewRange(1.5f);
+
+                display.getPersistentDataContainer().set(
+                    displayKey, PersistentDataType.BYTE, (byte) 1
+                );
+
+                part.display = display;
+            } else {
+                part.display.teleport(target);
             }
         }
     }
 
-    private void teleportPart(
-        List<BlockDisplay> parts,
-        int index,
-        Location base,
-        Vector right,
-        Vector direction,
-        double x,
-        double y,
-        double z
-    ) {
-        if (index >= parts.size()) return;
-
-        BlockDisplay display = parts.get(index);
-
-        if (!display.isValid()) return;
-
-        Location location = base.clone()
-            .add(right.clone().multiply(x))
-            .add(0, y, 0)
-            .add(direction.clone().multiply(z));
-
-        display.teleport(location);
-    }
-
-    private void removeCarriage(UUID id) {
-        List<BlockDisplay> parts = carriages.remove(id);
+    private void removeModel(UUID id) {
+        List<ModelPart> parts = models.remove(id);
 
         if (parts == null) return;
 
-        for (BlockDisplay display : parts) {
-            if (display != null && display.isValid()) {
-                display.remove();
+        for (ModelPart part : parts) {
+            if (part.display != null && part.display.isValid()) {
+                part.display.remove();
             }
         }
-    }
-
-    private void removeTrain(Player player) {
-        Minecart nearest = null;
-        double distance = Double.MAX_VALUE;
-
-        for (Minecart cart : trains.values()) {
-            if (!cart.isValid()) continue;
-            if (!cart.getWorld().equals(player.getWorld())) continue;
-
-            double d = cart.getLocation().distanceSquared(
-                player.getLocation()
-            );
-
-            if (d < distance) {
-                distance = d;
-                nearest = cart;
-            }
-        }
-
-        if (nearest == null) {
-            player.sendMessage("§cNo train found!");
-            return;
-        }
-
-        UUID id = nearest.getUniqueId();
-
-        removeCarriage(id);
-        nearest.remove();
-
-        trains.remove(id);
-        directions.remove(id);
-
-        player.sendMessage("§aTrain removed!");
     }
 
     private void moveTrains() {
@@ -345,20 +363,13 @@ public final class RailWorld extends JavaPlugin implements Listener {
             Minecart cart = entry.getValue();
 
             if (cart == null || !cart.isValid()) {
-                removeCarriage(id);
+                removeModel(id);
                 directions.remove(id);
                 iterator.remove();
                 continue;
             }
 
-            double speed = getConfig().getDouble(
-                "train.speed", 0.40
-            );
-
-            cart.setMaxSpeed(speed);
-
-            Vector direction = cart.getVelocity().clone();
-            direction.setY(0);
+            Vector direction = cart.getVelocity().clone().setY(0);
 
             if (direction.lengthSquared() > 0.001) {
                 direction.normalize();
@@ -369,19 +380,19 @@ public final class RailWorld extends JavaPlugin implements Listener {
                 );
             }
 
-            Block rail = findRail(cart.getLocation());
+            double speed = getConfig().getDouble(
+                "train.speed", 0.40
+            );
 
-            if (rail != null) {
-                double currentSpeed = cart.getVelocity().length();
+            cart.setMaxSpeed(speed);
 
-                if (currentSpeed < speed * 0.70) {
-                    cart.setVelocity(
-                        direction.clone().multiply(speed)
-                    );
-                }
+            if (findRail(cart.getLocation()) != null &&
+                cart.getVelocity().length() < speed * 0.70) {
+
+                cart.setVelocity(direction.clone().multiply(speed));
             }
 
-            updateCarriage(cart, direction);
+            updateTrainModel(cart, direction);
         }
     }
 
@@ -392,6 +403,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         for (Minecart cart : trains.values()) {
             if (!cart.isValid()) continue;
+
             if (!cart.getWorld().equals(location.getWorld())) continue;
 
             if (cart.getLocation().distanceSquared(location)
@@ -433,6 +445,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         for (Minecart cart : trains.values()) {
             if (!cart.isValid()) continue;
+
             if (!cart.getWorld().equals(player.getWorld())) continue;
 
             if (cart.getLocation().distanceSquared(
@@ -489,33 +502,64 @@ public final class RailWorld extends JavaPlugin implements Listener {
             return true;
         }
 
-        if (args[0].equalsIgnoreCase("spawn")) {
-            if (!(sender instanceof Player player)) {
-                sender.sendMessage("Players only!");
-                return true;
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("Players only!");
+            return true;
+        }
+
+        switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "spawn" -> spawnTrain(player);
+
+            case "remove" -> {
+                Minecart nearest = null;
+                double best = Double.MAX_VALUE;
+
+                for (Minecart cart : trains.values()) {
+                    if (!cart.isValid()) continue;
+
+                    if (!cart.getWorld().equals(player.getWorld())) {
+                        continue;
+                    }
+
+                    double distance = cart.getLocation()
+                        .distanceSquared(player.getLocation());
+
+                    if (distance < best) {
+                        best = distance;
+                        nearest = cart;
+                    }
+                }
+
+                if (nearest == null) {
+                    player.sendMessage("§cNo train found!");
+                } else {
+                    UUID id = nearest.getUniqueId();
+
+                    removeModel(id);
+                    nearest.remove();
+
+                    trains.remove(id);
+                    directions.remove(id);
+
+                    player.sendMessage("§aTrain removed!");
+                }
             }
 
-            spawnTrain(player);
-            return true;
-        }
-
-        if (args[0].equalsIgnoreCase("remove")) {
-            if (!(sender instanceof Player player)) {
-                sender.sendMessage("Players only!");
-                return true;
+            case "reload" -> {
+                reloadConfig();
+                player.sendMessage("§aRailWorld config reloaded!");
             }
 
-            removeTrain(player);
-            return true;
+            default -> player.sendMessage("§cUnknown command!");
         }
 
-        if (args[0].equalsIgnoreCase("reload")) {
-            reloadConfig();
-            sender.sendMessage("§aRailWorld config reloaded!");
-            return true;
-        }
-
-        sender.sendMessage("§cUnknown command!");
         return true;
     }
+
+    @Override
+    public void onDisable() {
+        for (UUID id : new ArrayList<>(models.keySet())) {
+            removeModel(id);
+        }
     }
+}
