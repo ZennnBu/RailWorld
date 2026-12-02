@@ -14,4 +14,3 @@ permissions:
   railworld.admin:
     description: Manage RailWorld trains
     default: op
-    
