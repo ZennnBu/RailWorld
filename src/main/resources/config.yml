@@ -1,0 +1,11 @@
+
+train:
+  speed: 0.40
+
+protection:
+  radius: 5
+
+carriage:
+  enabled: true
+  permanent_open_entrance: true
+  
