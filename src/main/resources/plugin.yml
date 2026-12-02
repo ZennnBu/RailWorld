@@ -1,3 +1,4 @@
+
 name: RailWorld
 version: 1.0.0
 main: com.railworld.RailWorld
@@ -13,3 +14,4 @@ permissions:
   railworld.admin:
     description: Manage RailWorld trains
     default: op
+    
