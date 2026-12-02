@@ -2,7 +2,6 @@
 package com.railworld;
 
 import org.bukkit.*;
-import org.bukkit.block.Block;
 import org.bukkit.command.*;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
@@ -20,8 +19,11 @@ public final class RailWorld extends JavaPlugin implements Listener {
     private NamespacedKey displayKey;
 
     private final Map<UUID, Minecart> trains = new HashMap<>();
-    private final Map<UUID, Vector> directions = new HashMap<>();
+    private final Map<UUID, List<Location>> routes = new HashMap<>();
+    private final Map<UUID, Double> progress = new HashMap<>();
     private final Map<UUID, List<ModelPart>> models = new HashMap<>();
+
+    private static final double TRAIN_SPEED = 1.25;
 
     private static class ModelPart {
         BlockDisplay display;
@@ -41,13 +43,12 @@ public final class RailWorld extends JavaPlugin implements Listener {
         trainKey = new NamespacedKey(this, "train");
         displayKey = new NamespacedKey(this, "train_display");
 
-        getConfig().addDefault("train.speed", 1.25);
+        getConfig().addDefault("train.speed", TRAIN_SPEED);
         getConfig().addDefault("protection.radius", 5);
         getConfig().options().copyDefaults(true);
         saveConfig();
 
         TrackBuilder.load(this);
-
         getServer().getPluginManager().registerEvents(this, this);
 
         for (World world : Bukkit.getWorlds()) {
@@ -60,28 +61,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
             }
         }
 
-        for (World world : Bukkit.getWorlds()) {
-            for (Entity entity : world.getEntities()) {
-                if (entity instanceof Minecart cart
-                        && cart.getPersistentDataContainer().has(
-                        trainKey, PersistentDataType.BYTE)) {
-
-                    trains.put(cart.getUniqueId(), cart);
-
-                    Vector direction = cart.getVelocity().clone().setY(0);
-
-                    if (direction.lengthSquared() < 0.001) {
-                        direction = new Vector(0, 0, 1);
-                    }
-
-                    direction.normalize();
-                    directions.put(cart.getUniqueId(), direction);
-
-                    createTrainModel(cart, direction);
-                }
-            }
-        }
-
         Bukkit.getScheduler().runTaskTimer(
                 this, this::moveTrains, 1L, 1L
         );
@@ -89,68 +68,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
         getLogger().info("RailWorld enabled!");
     }
 
-    private boolean isRail(Block block) {
-        return block.getType().name().endsWith("_RAIL");
-    }
-
-    private Block findRail(Location location) {
-        Block block = location.getBlock();
-
-        if (isRail(block)) return block;
-
-        Block below = block.getRelative(0, -1, 0);
-
-        if (isRail(below)) return below;
-
-        return null;
-    }
-
-    private void spawnTrain(Player player) {
-        Block rail = findRail(player.getLocation());
-
-        if (rail == null) {
-            player.sendMessage("§cStand on a railway movement rail first!");
-            return;
-        }
-
-        Location spawn = rail.getLocation().add(0.5, 0.1, 0.5);
-
-        Minecart cart = player.getWorld().spawn(
-                spawn, Minecart.class
-        );
-
-        Vector direction = player.getLocation()
-                .getDirection().setY(0);
-
-        if (direction.lengthSquared() < 0.001) {
-            direction = new Vector(0, 0, 1);
-        }
-
-        direction.normalize();
-
-        cart.setPersistent(true);
-        cart.setInvulnerable(true);
-        cart.setSlowWhenEmpty(false);
-        cart.setMaxSpeed(getConfig().getDouble("train.speed", 1.25));
-
-        cart.getPersistentDataContainer().set(
-                trainKey, PersistentDataType.BYTE, (byte) 1
-        );
-
-        cart.setVelocity(direction.clone().multiply(
-                getConfig().getDouble("train.speed", 1.25)
-        ));
-
-        trains.put(cart.getUniqueId(), cart);
-        directions.put(cart.getUniqueId(), direction);
-
-        createTrainModel(cart, direction);
-
-        player.sendMessage("§aHuge RailWorld train spawned!");
-        player.sendMessage("§eLocomotive + 3 freight coaches created!");
-    }
-
-    private void createTrainModel(Minecart cart, Vector direction) {
+    private void createTrainModel(Minecart cart) {
         UUID id = cart.getUniqueId();
 
         removeModel(id);
@@ -179,18 +97,16 @@ public final class RailWorld extends JavaPlugin implements Listener {
         add(parts, 1, 0, 7, Material.SEA_LANTERN);
         add(parts, 0, 2, 6, Material.YELLOW_CONCRETE);
 
-        // LOCOMOTIVE WHEELS
+        // WHEELS
         for (int z : new int[]{1, 3, 5, 7}) {
             add(parts, -2, 0, z, Material.BLACK_CONCRETE);
             add(parts, 2, 0, z, Material.BLACK_CONCRETE);
         }
 
-        // THREE FREIGHT COACHES
+        // THREE COACHES
         createFreightCoach(parts, -4);
         createFreightCoach(parts, -11);
         createFreightCoach(parts, -18);
-
-        updateTrainModel(cart, direction);
     }
 
     private void createFreightCoach(List<ModelPart> parts, int front) {
@@ -202,7 +118,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
         box(parts, -1, -1, rear, 1, -1, front,
                 Material.BLACK_CONCRETE);
 
-        // PERMANENT-OPEN SIDE ENTRANCES
         for (int z = rear + 1; z < front; z++) {
             for (int y = 1; y <= 3; y++) {
                 if (z == rear + 3) continue;
@@ -230,20 +145,16 @@ public final class RailWorld extends JavaPlugin implements Listener {
         }
     }
 
-    private void add(
-            List<ModelPart> parts,
-            double x, double y, double z,
-            Material material
-    ) {
+    private void add(List<ModelPart> parts,
+                     double x, double y, double z,
+                     Material material) {
         parts.add(new ModelPart(x, y, z, material));
     }
 
-    private void box(
-            List<ModelPart> parts,
-            int minX, int minY, int minZ,
-            int maxX, int maxY, int maxZ,
-            Material material
-    ) {
+    private void box(List<ModelPart> parts,
+                     int minX, int minY, int minZ,
+                     int maxX, int maxY, int maxZ,
+                     Material material) {
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
@@ -253,9 +164,273 @@ public final class RailWorld extends JavaPlugin implements Listener {
         }
     }
 
+    /*
+     * Creates a one-block-wide centre-line from the scanned
+     * six-wide Iron Block surface using Zhang-Suen thinning.
+     */
+    private List<Location> createCentreLine(Set<Location> blocks) {
+        if (blocks.isEmpty()) return Collections.emptyList();
+
+        World world = blocks.iterator().next().getWorld();
+
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        int y = blocks.iterator().next().getBlockY();
+
+        for (Location loc : blocks) {
+            minX = Math.min(minX, loc.getBlockX());
+            maxX = Math.max(maxX, loc.getBlockX());
+            minZ = Math.min(minZ, loc.getBlockZ());
+            maxZ = Math.max(maxZ, loc.getBlockZ());
+        }
+
+        int width = maxX - minX + 3;
+        int height = maxZ - minZ + 3;
+
+        if ((long) width * height > 2000000L) {
+            return Collections.emptyList();
+        }
+
+        boolean[][] image = new boolean[width][height];
+
+        for (Location loc : blocks) {
+            int x = loc.getBlockX() - minX + 1;
+            int z = loc.getBlockZ() - minZ + 1;
+            image[x][z] = true;
+        }
+
+        boolean changed;
+
+        do {
+            changed = false;
+
+            for (int phase = 0; phase < 2; phase++) {
+                List<int[]> remove = new ArrayList<>();
+
+                for (int x = 1; x < width - 1; x++) {
+                    for (int z = 1; z < height - 1; z++) {
+                        if (!image[x][z]) continue;
+
+                        boolean p2 = image[x][z - 1];
+                        boolean p3 = image[x + 1][z - 1];
+                        boolean p4 = image[x + 1][z];
+                        boolean p5 = image[x + 1][z + 1];
+                        boolean p6 = image[x][z + 1];
+                        boolean p7 = image[x - 1][z + 1];
+                        boolean p8 = image[x - 1][z];
+                        boolean p9 = image[x - 1][z - 1];
+
+                        boolean[] p = {
+                                p2, p3, p4, p5,
+                                p6, p7, p8, p9
+                        };
+
+                        int count = 0;
+                        int transitions = 0;
+
+                        for (boolean value : p) {
+                            if (value) count++;
+                        }
+
+                        for (int i = 0; i < 8; i++) {
+                            if (!p[i] && p[(i + 1) % 8]) {
+                                transitions++;
+                            }
+                        }
+
+                        if (count < 2 || count > 6
+                                || transitions != 1) continue;
+
+                        boolean conditionA;
+                        boolean conditionB;
+
+                        if (phase == 0) {
+                            conditionA = !(p2 && p4 && p6);
+                            conditionB = !(p4 && p6 && p8);
+                        } else {
+                            conditionA = !(p2 && p4 && p8);
+                            conditionB = !(p2 && p6 && p8);
+                        }
+
+                        if (conditionA && conditionB) {
+                            remove.add(new int[]{x, z});
+                        }
+                    }
+                }
+
+                for (int[] point : remove) {
+                    image[point[0]][point[1]] = false;
+                }
+
+                if (!remove.isEmpty()) changed = true;
+            }
+        } while (changed);
+
+        Set<String> skeleton = new HashSet<>();
+
+        for (int x = 1; x < width - 1; x++) {
+            for (int z = 1; z < height - 1; z++) {
+                if (image[x][z]) {
+                    skeleton.add(x + ":" + z);
+                }
+            }
+        }
+
+        if (skeleton.isEmpty()) return Collections.emptyList();
+
+        List<int[]> ordered = new ArrayList<>();
+
+        String start = null;
+
+        for (String point : skeleton) {
+            int[] p = parsePoint(point);
+
+            if (countNeighbours(skeleton, p[0], p[1]) == 1) {
+                start = point;
+                break;
+            }
+        }
+
+        if (start == null) {
+            start = skeleton.iterator().next();
+        }
+
+        int[] current = parsePoint(start);
+        int previousX = Integer.MIN_VALUE;
+        int previousZ = Integer.MIN_VALUE;
+
+        Set<String> visited = new HashSet<>();
+
+        while (current != null) {
+            String key = current[0] + ":" + current[1];
+
+            if (visited.contains(key)) break;
+
+            visited.add(key);
+            ordered.add(current);
+
+            int[] next = null;
+            double bestScore = -Double.MAX_VALUE;
+
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) continue;
+
+                    int nx = current[0] + dx;
+                    int nz = current[1] + dz;
+                    String nextKey = nx + ":" + nz;
+
+                    if (!skeleton.contains(nextKey)
+                            || visited.contains(nextKey)) continue;
+
+                    double score = 0;
+
+                    if (previousX != Integer.MIN_VALUE) {
+                        int oldX = current[0] - previousX;
+                        int oldZ = current[1] - previousZ;
+
+                        score = oldX * dx + oldZ * dz;
+                    }
+
+                    if (next == null || score > bestScore) {
+                        bestScore = score;
+                        next = new int[]{nx, nz};
+                    }
+                }
+            }
+
+            previousX = current[0];
+            previousZ = current[1];
+            current = next;
+        }
+
+        List<Location> result = new ArrayList<>();
+
+        for (int[] point : ordered) {
+            result.add(new Location(
+                    world,
+                    minX + point[0] - 0.5,
+                    y + 1.05,
+                    minZ + point[1] - 0.5
+            ));
+        }
+
+        return result;
+    }
+
+    private int[] parsePoint(String value) {
+        String[] parts = value.split(":");
+        return new int[]{
+                Integer.parseInt(parts[0]),
+                Integer.parseInt(parts[1])
+        };
+    }
+
+    private int countNeighbours(Set<String> points, int x, int z) {
+        int count = 0;
+
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+
+                if (points.contains((x + dx) + ":" + (z + dz))) {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    private void spawnTrain(Player player) {
+        Set<Location> scanned =
+                TrackBuilder.getRouteBlocks(player.getLocation());
+
+        if (scanned.isEmpty()) {
+            player.sendMessage("§cNo scanned track found nearby!");
+            player.sendMessage("§eStand on your Iron Block track and use /rail track scan first.");
+            return;
+        }
+
+        List<Location> path = createCentreLine(scanned);
+
+        if (path.size() < 2) {
+            player.sendMessage("§cCould not calculate a usable track centre-line!");
+            return;
+        }
+
+        Location spawn = path.get(0).clone();
+
+        Minecart cart = player.getWorld().spawn(
+                spawn, Minecart.class
+        );
+
+        cart.setPersistent(true);
+        cart.setInvulnerable(true);
+        cart.setGravity(false);
+        cart.setSlowWhenEmpty(false);
+        cart.setVelocity(new Vector(0, 0, 0));
+
+        cart.getPersistentDataContainer().set(
+                trainKey, PersistentDataType.BYTE, (byte) 1
+        );
+
+        UUID id = cart.getUniqueId();
+
+        trains.put(id, cart);
+        routes.put(id, path);
+        progress.put(id, 0.0);
+
+        createTrainModel(cart);
+
+        player.sendMessage("§aRailWorld train spawned!");
+        player.sendMessage("§eCentre-line route loaded: " + path.size() + " points.");
+    }
+
     private void updateTrainModel(Minecart cart, Vector direction) {
         List<ModelPart> parts = models.get(cart.getUniqueId());
-
         if (parts == null) return;
 
         Vector forward = direction.clone().setY(0);
@@ -300,18 +475,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
         }
     }
 
-    private void removeModel(UUID id) {
-        List<ModelPart> parts = models.remove(id);
-
-        if (parts == null) return;
-
-        for (ModelPart part : parts) {
-            if (part.display != null && part.display.isValid()) {
-                part.display.remove();
-            }
-        }
-    }
-
     private void moveTrains() {
         Iterator<Map.Entry<UUID, Minecart>> iterator =
                 trains.entrySet().iterator();
@@ -324,34 +487,80 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
             if (cart == null || !cart.isValid()) {
                 removeModel(id);
-                directions.remove(id);
+                routes.remove(id);
+                progress.remove(id);
                 iterator.remove();
                 continue;
             }
 
-            Vector direction = cart.getVelocity().clone().setY(0);
+            List<Location> path = routes.get(id);
 
-            if (direction.lengthSquared() > 0.001) {
-                direction.normalize();
-                directions.put(id, direction.clone());
-            } else {
-                direction = directions.getOrDefault(
-                        id, new Vector(0, 0, 1)
-                );
+            if (path == null || path.size() < 2) continue;
+
+            double distance = progress.getOrDefault(id, 0.0)
+                    + getConfig().getDouble("train.speed", TRAIN_SPEED);
+
+            double totalLength = 0;
+
+            for (int i = 0; i < path.size() - 1; i++) {
+                totalLength += path.get(i).distance(path.get(i + 1));
             }
 
-            double speed = getConfig().getDouble(
-                    "train.speed", 1.25
-            );
+            // Loop the route continuously.
+            if (totalLength <= 0) continue;
+            distance %= totalLength;
 
-            cart.setMaxSpeed(speed);
+            Location target = null;
+            Vector direction = new Vector(0, 0, 1);
 
-            if (findRail(cart.getLocation()) != null
-                    && cart.getVelocity().length() < speed * 0.70) {
-                cart.setVelocity(direction.clone().multiply(speed));
+            for (int i = 0; i < path.size() - 1; i++) {
+                Location from = path.get(i);
+                Location to = path.get(i + 1);
+
+                double segmentLength = from.distance(to);
+
+                if (distance <= segmentLength) {
+                    double fraction = distance / segmentLength;
+
+                    target = from.clone().add(
+                            to.clone().subtract(from).toVector()
+                                    .multiply(fraction)
+                    );
+
+                    direction = to.toVector()
+                            .subtract(from.toVector())
+                            .normalize();
+
+                    break;
+                }
+
+                distance -= segmentLength;
             }
+
+            if (target == null) {
+                target = path.get(0).clone();
+            }
+
+            cart.teleport(target);
+            cart.setVelocity(new Vector(0, 0, 0));
+
+            progress.put(id,
+                    (progress.getOrDefault(id, 0.0)
+                            + getConfig().getDouble("train.speed", TRAIN_SPEED))
+                            % totalLength);
 
             updateTrainModel(cart, direction);
+        }
+    }
+
+    private void removeModel(UUID id) {
+        List<ModelPart> parts = models.remove(id);
+        if (parts == null) return;
+
+        for (ModelPart part : parts) {
+            if (part.display != null && part.display.isValid()) {
+                part.display.remove();
+            }
         }
     }
 
@@ -433,9 +642,9 @@ public final class RailWorld extends JavaPlugin implements Listener {
         sender.sendMessage("§e/rail remove");
         sender.sendMessage("§e/rail info");
         sender.sendMessage("§e/rail reload");
-        sender.sendMessage("§e/rail track create");
-        sender.sendMessage("§e/rail track remove");
+        sender.sendMessage("§e/rail track scan");
     }
+
 
     @Override
     public boolean onCommand(
@@ -469,44 +678,25 @@ public final class RailWorld extends JavaPlugin implements Listener {
         }
 
         if (args[0].equalsIgnoreCase("track")) {
-            if (args.length < 2) {
-                player.sendMessage("§e/rail track create");
-                player.sendMessage("§e/rail track remove");
-                return true;
-            }
+            if (args.length >= 2
+                    && args[1].equalsIgnoreCase("scan")) {
 
-            Location center = player.getLocation().getBlock().getLocation();
+                boolean scanned =
+                        TrackBuilder.scanTrack(player.getLocation());
 
-            if (args[1].equalsIgnoreCase("create")) {
-                boolean created = TrackBuilder.buildCircularTrack(center);
-
-                if (created) {
-                    player.sendMessage("§aCircular visual track created!");
-                    player.sendMessage("§eFixed width: 6 blocks");
+                if (scanned) {
+                    player.sendMessage("§aIron Block track scanned!");
+                    player.sendMessage("§eNow use /rail spawn.");
                 } else {
                     player.sendMessage(
-                            "§cA track already exists at this location!"
+                            "§cNo new connected Iron Block track found!"
                     );
                 }
 
                 return true;
             }
 
-            if (args[1].equalsIgnoreCase("remove")) {
-                boolean removed = TrackBuilder.removeCircularTrack(center);
-
-                if (removed) {
-                    player.sendMessage("§aTrack removed!");
-                } else {
-                    player.sendMessage(
-                            "§cNo tracked circle found at this location!"
-                    );
-                }
-
-                return true;
-            }
-
-            player.sendMessage("§cUnknown track command!");
+            player.sendMessage("§e/rail track scan");
             return true;
         }
 
@@ -539,7 +729,8 @@ public final class RailWorld extends JavaPlugin implements Listener {
                     nearest.remove();
 
                     trains.remove(id);
-                    directions.remove(id);
+                    routes.remove(id);
+                    progress.remove(id);
 
                     player.sendMessage("§aTrain removed!");
                 }
