@@ -70,7 +70,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
     private void createTrainModel(Minecart cart) {
         UUID id = cart.getUniqueId();
-
         removeModel(id);
 
         List<ModelPart> parts = new ArrayList<>();
@@ -165,8 +164,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
     }
 
     /*
-     * Creates a one-block-wide centre-line from the scanned
-     * six-wide Iron Block surface using Zhang-Suen thinning.
+     * CENTRE-LINE EXTRACTION
      */
     private List<Location> createCentreLine(Set<Location> blocks) {
         if (blocks.isEmpty()) return Collections.emptyList();
@@ -196,9 +194,8 @@ public final class RailWorld extends JavaPlugin implements Listener {
         boolean[][] image = new boolean[width][height];
 
         for (Location loc : blocks) {
-            int x = loc.getBlockX() - minX + 1;
-            int z = loc.getBlockZ() - minZ + 1;
-            image[x][z] = true;
+            image[loc.getBlockX() - minX + 1]
+                 [loc.getBlockZ() - minZ + 1] = true;
         }
 
         boolean changed;
@@ -213,18 +210,15 @@ public final class RailWorld extends JavaPlugin implements Listener {
                     for (int z = 1; z < height - 1; z++) {
                         if (!image[x][z]) continue;
 
-                        boolean p2 = image[x][z - 1];
-                        boolean p3 = image[x + 1][z - 1];
-                        boolean p4 = image[x + 1][z];
-                        boolean p5 = image[x + 1][z + 1];
-                        boolean p6 = image[x][z + 1];
-                        boolean p7 = image[x - 1][z + 1];
-                        boolean p8 = image[x - 1][z];
-                        boolean p9 = image[x - 1][z - 1];
-
                         boolean[] p = {
-                                p2, p3, p4, p5,
-                                p6, p7, p8, p9
+                            image[x][z - 1],
+                            image[x + 1][z - 1],
+                            image[x + 1][z],
+                            image[x + 1][z + 1],
+                            image[x][z + 1],
+                            image[x - 1][z + 1],
+                            image[x - 1][z],
+                            image[x - 1][z - 1]
                         };
 
                         int count = 0;
@@ -240,23 +234,22 @@ public final class RailWorld extends JavaPlugin implements Listener {
                             }
                         }
 
-                        if (count < 2 || count > 6
-                                || transitions != 1) continue;
+                        if (count < 2 || count > 6 || transitions != 1) {
+                            continue;
+                        }
 
-                        boolean conditionA;
-                        boolean conditionB;
+                        boolean a;
+                        boolean b;
 
                         if (phase == 0) {
-                            conditionA = !(p2 && p4 && p6);
-                            conditionB = !(p4 && p6 && p8);
+                            a = !(p[0] && p[2] && p[4]);
+                            b = !(p[2] && p[4] && p[6]);
                         } else {
-                            conditionA = !(p2 && p4 && p8);
-                            conditionB = !(p2 && p6 && p8);
+                            a = !(p[0] && p[2] && p[6]);
+                            b = !(p[0] && p[4] && p[6]);
                         }
 
-                        if (conditionA && conditionB) {
-                            remove.add(new int[]{x, z});
-                        }
+                        if (a && b) remove.add(new int[]{x, z});
                     }
                 }
 
@@ -272,15 +265,11 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         for (int x = 1; x < width - 1; x++) {
             for (int z = 1; z < height - 1; z++) {
-                if (image[x][z]) {
-                    skeleton.add(x + ":" + z);
-                }
+                if (image[x][z]) skeleton.add(x + ":" + z);
             }
         }
 
-        if (skeleton.isEmpty()) return Collections.emptyList();
-
-        List<int[]> ordered = new ArrayList<>();
+        if (skeleton.size() < 2) return Collections.emptyList();
 
         String start = null;
 
@@ -293,23 +282,26 @@ public final class RailWorld extends JavaPlugin implements Listener {
             }
         }
 
-        if (start == null) {
-            start = skeleton.iterator().next();
-        }
+        if (start == null) start = skeleton.iterator().next();
+
+        List<Location> result = new ArrayList<>();
+        Set<String> visited = new HashSet<>();
 
         int[] current = parsePoint(start);
         int previousX = Integer.MIN_VALUE;
         int previousZ = Integer.MIN_VALUE;
 
-        Set<String> visited = new HashSet<>();
-
         while (current != null) {
             String key = current[0] + ":" + current[1];
 
-            if (visited.contains(key)) break;
+            if (!visited.add(key)) break;
 
-            visited.add(key);
-            ordered.add(current);
+            result.add(new Location(
+                    world,
+                    minX + current[0] - 0.5,
+                    y + 1.05,
+                    minZ + current[1] - 0.5
+            ));
 
             int[] next = null;
             double bestScore = -Double.MAX_VALUE;
@@ -322,16 +314,15 @@ public final class RailWorld extends JavaPlugin implements Listener {
                     int nz = current[1] + dz;
                     String nextKey = nx + ":" + nz;
 
-                    if (!skeleton.contains(nextKey)
-                            || visited.contains(nextKey)) continue;
+                    if (!skeleton.contains(nextKey) || visited.contains(nextKey)) {
+                        continue;
+                    }
 
                     double score = 0;
 
                     if (previousX != Integer.MIN_VALUE) {
-                        int oldX = current[0] - previousX;
-                        int oldZ = current[1] - previousZ;
-
-                        score = oldX * dx + oldZ * dz;
+                        score = (current[0] - previousX) * dx
+                              + (current[1] - previousZ) * dz;
                     }
 
                     if (next == null || score > bestScore) {
@@ -344,17 +335,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
             previousX = current[0];
             previousZ = current[1];
             current = next;
-        }
-
-        List<Location> result = new ArrayList<>();
-
-        for (int[] point : ordered) {
-            result.add(new Location(
-                    world,
-                    minX + point[0] - 0.5,
-                    y + 1.05,
-                    minZ + point[1] - 0.5
-            ));
         }
 
         return result;
@@ -504,8 +484,7 @@ public final class RailWorld extends JavaPlugin implements Listener {
                 speed = TRAIN_SPEED;
             }
 
-            // The route is treated as a loop. The final centre-line
-            // point is connected back to the first point automatically.
+            // Continuous mathematical loop: last point connects to first.
             double totalLength = 0.0;
 
             for (int i = 0; i < path.size(); i++) {
@@ -530,7 +509,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
             Location target = null;
             Vector direction = new Vector(0, 0, 1);
 
-            // Include the closing segment: last point -> first point.
             for (int i = 0; i < path.size(); i++) {
                 Location from = path.get(i);
                 Location to = path.get((i + 1) % path.size());
@@ -662,7 +640,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
         sender.sendMessage("§e/rail reload");
         sender.sendMessage("§e/rail track scan");
     }
-
 
     @Override
     public boolean onCommand(
