@@ -337,11 +337,79 @@ public final class RailWorld extends JavaPlugin implements Listener {
             current = next;
         }
 
-        return result;
+        if (result.size() < 3) return Collections.emptyList();
+
+        return addClosingCurve(result);
+    }
+
+    /*
+     * AUTOMATIC CLOSING CURVE
+     */
+    private List<Location> addClosingCurve(List<Location> path) {
+        if (path.size() < 3) return path;
+
+        Location start = path.get(0);
+        Location second = path.get(1);
+        Location end = path.get(path.size() - 1);
+        Location previous = path.get(path.size() - 2);
+
+        if (start.getWorld() == null
+                || !start.getWorld().equals(end.getWorld())) {
+            return path;
+        }
+
+        Vector startTangent = second.toVector()
+                .subtract(start.toVector()).setY(0);
+
+        Vector endTangent = end.toVector()
+                .subtract(previous.toVector()).setY(0);
+
+        double distance = start.distance(end);
+
+        if (distance < 2
+                || startTangent.lengthSquared() < 0.001
+                || endTangent.lengthSquared() < 0.001) {
+            return path;
+        }
+
+        startTangent.normalize();
+        endTangent.normalize();
+
+        double handle = Math.min(distance * 0.35, 12.0);
+        int steps = Math.max(8,
+                Math.min(200, (int) Math.ceil(distance)));
+
+        Vector p0 = end.toVector();
+        Vector p1 = p0.clone().add(
+                endTangent.clone().multiply(handle));
+
+        Vector p3 = start.toVector();
+        Vector p2 = p3.clone().subtract(
+                startTangent.clone().multiply(handle));
+
+        for (int i = 1; i < steps; i++) {
+            double t = (double) i / steps;
+            double u = 1.0 - t;
+
+            Vector point = p0.clone().multiply(u * u * u)
+                    .add(p1.clone().multiply(3 * u * u * t))
+                    .add(p2.clone().multiply(3 * u * t * t))
+                    .add(p3.clone().multiply(t * t * t));
+
+            path.add(new Location(
+                    end.getWorld(),
+                    point.getX(),
+                    point.getY(),
+                    point.getZ()
+            ));
+        }
+
+        return path;
     }
 
     private int[] parsePoint(String value) {
         String[] parts = value.split(":");
+
         return new int[]{
                 Integer.parseInt(parts[0]),
                 Integer.parseInt(parts[1])
@@ -370,14 +438,18 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
         if (scanned.isEmpty()) {
             player.sendMessage("§cNo scanned track found nearby!");
-            player.sendMessage("§eStand on your Iron Block track and use /rail track scan first.");
+            player.sendMessage(
+                    "§eStand on your Iron Block track and use /rail track scan first."
+            );
             return;
         }
 
         List<Location> path = createCentreLine(scanned);
 
         if (path.size() < 2) {
-            player.sendMessage("§cCould not calculate a usable track centre-line!");
+            player.sendMessage(
+                    "§cCould not calculate a usable track centre-line!"
+            );
             return;
         }
 
@@ -406,7 +478,9 @@ public final class RailWorld extends JavaPlugin implements Listener {
         createTrainModel(cart);
 
         player.sendMessage("§aRailWorld train spawned!");
-        player.sendMessage("§eCentre-line route loaded: " + path.size() + " points.");
+        player.sendMessage(
+                "§eCentre-line route loaded: " + path.size() + " points."
+        );
     }
 
     private void updateTrainModel(Minecart cart, Vector direction) {
@@ -484,7 +558,6 @@ public final class RailWorld extends JavaPlugin implements Listener {
                 speed = TRAIN_SPEED;
             }
 
-            // Continuous mathematical loop: last point connects to first.
             double totalLength = 0.0;
 
             for (int i = 0; i < path.size(); i++) {
@@ -503,7 +576,8 @@ public final class RailWorld extends JavaPlugin implements Listener {
             if (totalLength <= 0.0001) continue;
 
             double currentDistance =
-                    (progress.getOrDefault(id, 0.0) + speed) % totalLength;
+                    (progress.getOrDefault(id, 0.0) + speed)
+                            % totalLength;
 
             double remaining = currentDistance;
             Location target = null;
@@ -535,7 +609,9 @@ public final class RailWorld extends JavaPlugin implements Listener {
 
             if (target == null) {
                 target = path.get(0).clone();
+
                 Location next = path.get(1);
+
                 direction = next.toVector()
                         .subtract(target.toVector())
                         .normalize();
